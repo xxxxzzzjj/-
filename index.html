@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>皮蛋 · 卡密管理</title>
-  <link rel="stylesheet" href="style.css?v=20261121-publish">
-  <link rel="stylesheet" href="mobile.css?v=20261121-publish">
-  <link rel="stylesheet" href="layout.css?v=20261121-publish">
-  <script src="app.js?v=20261121-publish" defer></script>
+  <link rel="stylesheet" href="style.css?v=20261127-security">
+  <link rel="stylesheet" href="mobile.css?v=20261127-security">
+  <link rel="stylesheet" href="layout.css?v=20261127-security">
+  <script src="app.js?v=20261127-security" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -34,6 +34,8 @@
           <label class="check-label"><input id="issue-unlimited-binds" type="checkbox"><span>不限解绑次数</span></label>
           <label id="issue-binds-label">允许解绑次数<input id="issue-max-binds" type="number" min="0" max="99" step="1" value="1" required></label>
           <label id="issue-devices-label" hidden>最多绑定电脑数<input id="issue-max-devices" type="number" min="1" max="99" step="1" value="2"></label>
+          <label class="check-label"><input id="issue-limited-binding" type="checkbox"><span>有限绑定 · 累计认定电脑</span></label>
+          <label id="issue-lifetime-label" hidden>累计电脑名额<input id="issue-lifetime-limit" type="number" min="1" max="99" step="1" value="2"><small>只认最先绑定的这些电脑；解绑、移除和重置次数都不释放名额。启用后只可提高上限。需要多台同时使用请选择多设备共享；指定机器卡仍只认原机。</small></label>
           <label>生效时间<input id="starts" type="datetime-local"></label>
           <label id="normal-expiry">到期时间<input id="expires" type="datetime-local"></label>
           <button type="submit" class="primary full">签发卡密</button>
@@ -44,6 +46,10 @@
         <div class="section-title"><div><h2>云端记录</h2><p id="record-count">连接后查看卡密记录</p></div><span class="section-number">02</span></div>
         <div class="toolbar"><input id="filter" type="search" placeholder="搜索名称、卡密 ID 或机器码"><select id="state-filter" aria-label="筛选状态"><option value="all">全部状态</option><option value="active">正常</option><option value="expired">已到期</option><option value="revoked">已停用</option></select><details class="toolbar-menu"><summary>记录工具</summary><div><button id="import" class="secondary">导入旧记录</button><button id="export" class="secondary">导出记录</button></div></details><input id="import-file" type="file" accept=".json,application/json" hidden></div>
         <div class="table-wrap"><table><thead><tr><th>名称 / 卡密 ID</th><th>绑定状态</th><th>换绑</th><th>到期时间</th><th>状态</th></tr></thead><tbody id="records"><tr><td colspan="5" class="empty">请输入连接信息并刷新记录</td></tr></tbody></table></div>
+        <details class="security-panel"><summary>跨卡封禁管理 · 机器 / IP / 卡密</summary><p>封机器后，换任何卡仍会拒绝，直到单独解封。IP 可能多人共用，请谨慎选择；离线宽限最长仍为 7 天。</p>
+          <form id="block-form"><div class="field-pair"><label>封禁类型<select id="block-kind"><option value="machine">机器码（跨卡）</option><option value="ip">IP 地址（跨卡）</option><option value="license">卡密 ID</option></select></label><label>封禁原因<input id="block-reason" maxlength="200" required></label></div><label>目标<input id="block-target" maxlength="100" required placeholder="机器码 / IP 地址 / 卡密 ID"></label><div class="security-actions"><button class="primary" type="submit">确认封禁</button><button id="blocks-refresh" type="button" class="secondary">刷新封禁名单</button></div></form>
+          <div id="blocks-status" role="status">尚未读取</div><div id="block-list"></div>
+        </details>
       </section>
     </section>
     <div id="settings-panel" hidden>
@@ -107,6 +113,8 @@
       <div class="detail-edit-row"><label>客户备注<input id="detail-note" maxlength="200"></label><button data-action="note" class="secondary">保存备注</button></div>
       <div class="detail-edit-row"><label>用户显示称号<input id="detail-display-title" maxlength="40" placeholder="留空显示原期限"></label><button data-action="display-title" class="secondary">保存称号</button></div>
       <section id="device-settings" class="detail-setting" hidden><div><h4>多设备上限</h4><p>最多允许同时绑定的电脑数量</p></div><label>台数<input id="detail-max-devices" type="number" min="1" max="99" step="1"></label><span id="device-count"></span><button data-action="devices" class="secondary">保存设备上限</button></section>
+      <section class="detail-setting security-setting"><div><h4>有限绑定 · 累计电脑名额</h4><p id="detail-lifetime-count"></p></div><label class="check-label"><input id="detail-limited-binding" type="checkbox"><span>启用有限绑定</span></label><label>累计台数<input id="detail-lifetime-limit" type="number" min="1" max="99" step="1"></label><button data-action="limited-binding" class="secondary">保存累计名额</button><p>解绑、移除设备或重置次数均保留历史；启用后只允许提高名额。旧卡会合并现有设备与联网记录，无法恢复从未记录过的历史。</p></section>
+      <details class="recognized-history"><summary>已累计认定的电脑</summary><div id="recognized-list"></div></details>
       <section id="portal-password-setting" class="portal-password-setting" hidden><div><h4>设备管理验证码</h4><p id="portal-password-status" role="status">读取中…</p></div><div class="portal-password-form"><label>设置新验证码<input id="portal-new-password" type="password" autocomplete="new-password" minlength="6" maxlength="64" placeholder="6 至 64 个字符"></label><button id="portal-password-visible" class="secondary" type="button" aria-pressed="false">显示</button><button id="portal-password-reset" class="primary" type="button">保存新验证码</button></div><p>现有密码仅保存加盐哈希，无法查看原文。忘记时可直接设置新密码，立即替换旧密码。</p></section>
       <div id="device-list"></div>
       <section id="detail-bind-settings" class="detail-setting"><div><h4>用户解绑次数</h4><p id="detail-binds-used">已使用 0 次</p></div><label class="check-label"><input id="detail-unlimited-binds" type="checkbox"><span>不限次数</span></label><label>允许解绑次数<input id="detail-max-binds" type="number" min="0" max="99" step="1"></label><button data-action="binds" class="secondary">保存解绑次数</button><button data-action="reset" class="secondary">重置已用次数</button></section>

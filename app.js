@@ -33,6 +33,11 @@ function updateIssueScope() {
 }
 $('issue-scope').addEventListener('change', updateIssueScope)
 $('issue-unlimited-binds').addEventListener('change', updateIssueScope)
+$('issue-limited-binding').addEventListener('change', () => {
+  const enabled = $('issue-limited-binding').checked
+  $('issue-lifetime-label').hidden = !enabled
+  if (enabled && $('issue-scope').value === 'unbound') { $('issue-scope').value = 'multi'; $('issue-max-devices').value = $('issue-lifetime-limit').value || 2; updateIssueScope() }
+})
 $('detail-unlimited-binds').addEventListener('change', () => { $('detail-max-binds').disabled = $('detail-unlimited-binds').checked })
 $('detail-close').addEventListener('click', () => $('detail').close())
 $('detail').addEventListener('click', event => { if (event.target === $('detail')) { const r = $('detail').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) $('detail').close() } })
@@ -171,7 +176,8 @@ function render() {
     const tr = document.createElement('tr'); tr.classList.toggle('selected', row._id === state.selected?._id)
     const first = document.createElement('td'), name = document.createElement('strong'), id = document.createElement('small'); first.dataset.label = '名称 / 卡密 ID'
     name.textContent = row.note || '未填写备注'; id.textContent = row._id; first.append(name, id); tr.append(first)
-    cell(tr, isTrial(row) ? '每台电脑体验一次' : isMulti(row) ? (row.maxDevices == null ? '多设备不限' : `${(row.boundMachines || []).length} / ${row.maxDevices} 台`) : row.boundMachine ? row.boundMachine.slice(0, 12) + '…' : '未绑定').dataset.label = '绑定状态'
+    const bindingText = isTrial(row) ? '每台电脑体验一次' : isMulti(row) ? (row.maxDevices == null ? '多设备不限' : `${(row.boundMachines || []).length} / ${row.maxDevices} 台`) : row.boundMachine ? row.boundMachine.slice(0, 12) + '…' : '未绑定'
+    cell(tr, bindingText + (row.limitedBinding ? ` · 累计 ${(row.recognizedMachines || []).length}/${row.lifetimeDeviceLimit}` : '')).dataset.label = '绑定状态'
     cell(tr, isTrial(row) ? '不重置体验' : `${row.bindCount ?? 0} / ${Number(row.maxBinds) === -1 ? '不限' : row.maxBinds ?? 1}`).dataset.label = '已用 / 允许解绑'; cell(tr, isTrial(row) ? `每机 ${row.trialDays || '?'} 天` : dateText(row.expiresUtc)).dataset.label = '到期时间'
     const last = document.createElement('td'), badge = document.createElement('span'); last.dataset.label = '状态'; badge.className = `badge ${cardState(row)}`; badge.textContent = stateText(row); last.append(badge); tr.append(last)
     tr.tabIndex = 0; tr.setAttribute('role', 'button'); tr.setAttribute('aria-label', `管理 ${row.note || row._id}`); const open = () => { if (state.saving) return; state.selected = row; $('logs').hidden = true; render(); if (!$('detail').open) $('detail').showModal(); loadPortalPassword() }; tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open() } }); body.append(tr)
@@ -187,6 +193,12 @@ function render() {
     $('detail-id').textContent = row._id; $('detail-machine').textContent = multi ? (row.maxDevices == null ? '旧版不限设备' : `已绑定 ${devices.length} 台`) : row.boundMachine || '未绑定'; $('detail-signed-expiry').textContent = dateText(row.sigExpiresUtc); $('detail-max-binds').value = Number(row.maxBinds) === -1 ? 1 : row.maxBinds ?? 1; $('detail-unlimited-binds').checked = Number(row.maxBinds) === -1; $('detail-max-binds').disabled = Number(row.maxBinds) === -1; $('detail-binds-used').textContent = `已使用 ${row.bindCount ?? 0} 次`
     $('portal-password-setting').hidden = !multi || trial; $('portal-new-password').value = ''; $('portal-new-password').type = 'password'; $('portal-password-visible').textContent = '显示'
     $('detail-note').value = row.note || ''; $('detail-display-title').value = row.displayTitle || ''
+    $('detail-limited-binding').checked = row.limitedBinding === true; $('detail-limited-binding').disabled = row.limitedBinding === true
+    $('detail-lifetime-limit').value = row.lifetimeDeviceLimit ?? 2; $('detail-lifetime-limit').min = row.limitedBinding ? row.lifetimeDeviceLimit : 1
+    const recognized = [...new Set([...(row.recognizedMachines || []), ...devices, row.boundMachine].filter(Boolean))]
+    $('detail-lifetime-count').textContent = row.limitedBinding ? `累计已认定 ${recognized.length} / ${row.lifetimeDeviceLimit} 台，解绑不释放` : '未开启；与同时绑定电脑数、允许解绑次数分开计算'
+    $('recognized-list').replaceChildren()
+    for (const machine of recognized) { const line = document.createElement('div'), code = document.createElement('span'), button = document.createElement('button'); line.className = 'device-row'; code.textContent = machine; button.className = 'secondary'; button.textContent = '跨卡封禁此电脑'; button.dataset.action = 'ban-machine'; button.dataset.machine = machine; line.append(code, button); $('recognized-list').append(line) }
     $('trial-help').hidden = !trial; $('detail-bind-settings').hidden = trial; $('device-settings').hidden = !multi || trial; $('detail-max-devices').value = row.maxDevices ?? 2; $('device-count').textContent = row.maxDevices == null ? '当前不限台数' : `已绑定 ${devices.length} 台`; $('device-list').replaceChildren()
     $('detail-signed-expiry').previousElementSibling.textContent = trial ? '体验期限' : '签名到期'
     if (trial) { $('detail-machine').textContent = '每台电脑独立体验一次'; $('detail-signed-expiry').textContent = `首次兑换起 ${row.trialDays || '?'} 天` }
@@ -196,6 +208,24 @@ function render() {
   }
 }
 $('filter').addEventListener('input', render)
+async function refreshBlocks() {
+  const result = await api('admin.blocks.query'), list = $('block-list'); list.replaceChildren()
+  for (const block of result.blocks || []) {
+    const line = document.createElement('div'), text = document.createElement('span'); line.className = 'security-block-row'
+    text.textContent = `${({ machine: '机器码', ip: 'IP', license: '卡密' })[block.kind] || block.kind}：${block.target} · ${block.active ? '已封禁' : '已解封'} · ${block.reason || '—'} · ${dateText(block.updatedUtc)}`; line.append(text)
+    if (block.active) { const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = '解封'; button.addEventListener('click', async () => { if (!confirm('确认解封此目标？其他机器、IP 或卡密封禁仍各自有效。')) return; button.disabled = true; try { await api('admin.blocks.release', { kind: block.kind, target: block.target, reason: '管理员手动解封' }); await refreshBlocks(); status('解封已保存，下次在线验证读取最新状态。') } catch (error) { handleError(error); button.disabled = false } }); line.append(button) }
+    list.append(line)
+  }
+  $('blocks-status').textContent = `共 ${(result.blocks || []).length} 条记录；不会随卡密解绑、删除或恢复而清除。`
+}
+$('blocks-refresh').addEventListener('click', async () => { try { await refreshBlocks() } catch (error) { handleError(error) } })
+$('block-form').addEventListener('submit', async event => {
+  event.preventDefault(); const button = event.target.querySelector('[type=submit]'); if (button.disabled) return
+  const kind = $('block-kind').value, target = $('block-target').value.trim(), reason = $('block-reason').value.trim()
+  if (!confirm(kind === 'ip' ? '确认封禁此 IP？共用这个公网 IP 的其他用户也可能受影响。' : '确认封禁？机器封禁适用于此电脑使用的所有卡密。')) return
+  button.disabled = true
+  try { await api('admin.blocks.set', { kind, target, reason }); await refreshBlocks(); status('封禁已保存；下次在线验证生效，离线宽限最长仍为 7 天。') } catch (error) { handleError(error) } finally { button.disabled = false }
+})
 $('state-filter').addEventListener('change', render)
 
 $('issue-form').addEventListener('submit', async event => {
@@ -212,7 +242,9 @@ $('issue-form').addEventListener('submit', async event => {
     const maxBinds = $('issue-unlimited-binds').checked ? -1 : Number($('issue-max-binds').value), maxDevices = Number($('issue-max-devices').value)
     if (!Number.isInteger(maxBinds) || maxBinds < -1 || maxBinds > 99) throw Error('允许解绑次数请输入 0 至 99 的整数')
     if (machine === 'MULTI' && (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > 99)) throw Error('最多绑定电脑数请输入 1 至 99 的整数')
-    const result = await api('admin.issue', { signingToken: signing, machine, trial, trialDays, maxBinds, maxDevices, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
+    const limitedBinding = $('issue-limited-binding').checked, lifetimeDeviceLimit = Number($('issue-lifetime-limit').value)
+    if (limitedBinding && (!Number.isInteger(lifetimeDeviceLimit) || lifetimeDeviceLimit < 1 || lifetimeDeviceLimit > 99)) throw Error('累计电脑名额请输入 1 至 99 的整数')
+    const result = await api('admin.issue', { signingToken: signing, machine, trial, trialDays, maxBinds, maxDevices, limitedBinding, lifetimeDeviceLimit, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
     $('issued-key').value = result.key; $('copy-new').disabled = false
     await refresh(); status('签发成功，卡密已显示，可复制发送给客户。')
   } catch (error) { handleError(error) } finally { $('issue-form').querySelector('[type=submit]').disabled = false }
@@ -241,17 +273,32 @@ document.querySelector('#details-content').addEventListener('click', async event
       $('logs').replaceChildren()
       for (const device of result.devices || []) { const line = document.createElement('div'); line.textContent = `设备：${device.deviceName || '名称未知'}　设备机器码：${device.machine}　${device.isBound ? '绑定中' : '已解绑'}　最近绑定：${dateText(device.boundAtUtc || device.lastBoundUtc)}`; $('logs').append(line) }
       for (const entry of result.trials || []) { const line = document.createElement('div'); line.textContent = `${entry.machine}　首次：${dateText(entry.firstBoundUtc)}　到期：${dateText(entry.expiresUtc)}　${entry.bound ? '已绑定' : '已解绑'}`; $('logs').append(line) }
-      for (const entry of result.logs || []) { const line = document.createElement('div'); line.textContent = `${dateText(entry.ts)}　${entry.machine || '—'}　${entry.ver || ''}`; $('logs').append(line) }
+      for (const entry of result.logs || []) { const line = document.createElement('div'), text = document.createElement('span'); text.textContent = `${dateText(entry.ts)}　${entry.machine || '—'}　${entry.ver || ''}　IP：${entry.ip || '未取得可信来源'}`; line.append(text); if (entry.machine) { const ban = document.createElement('button'); ban.className = 'secondary'; ban.textContent = '跨卡封禁机器'; ban.dataset.action = 'ban-machine'; ban.dataset.machine = entry.machine; line.append(ban) } if (entry.ip && entry.ipTrusted === true) { const ban = document.createElement('button'); ban.className = 'secondary'; ban.textContent = '封禁此 IP'; ban.dataset.action = 'ban-ip'; ban.dataset.ip = entry.ip; line.append(ban) } $('logs').append(line) }
       if (!$('logs').childNodes.length) $('logs').textContent = '暂无联网验证记录。'
       $('logs').hidden = !$('logs').hidden; return
     }
     let op, extra = {}
+    if (action === 'ban-machine' || action === 'ban-ip') {
+      const kind = action === 'ban-machine' ? 'machine' : 'ip', target = kind === 'machine' ? event.target.dataset.machine : event.target.dataset.ip
+      const reason = prompt(`封禁${kind === 'machine' ? '此电脑后，换任何卡仍不可用' : '此 IP 可能影响共用网络的其他电脑'}。请输入原因：`)
+      if (!reason || !reason.trim()) return
+      await api('admin.blocks.set', { kind, target, reason: reason.trim() }); status('已跨卡封禁；下次在线验证生效，离线宽限最长 7 天。'); return
+    }
+    if (action === 'limited-binding') {
+      op = 'setLimitedBinding'; extra.limitedBinding = $('detail-limited-binding').checked; extra.lifetimeDeviceLimit = Number($('detail-lifetime-limit').value)
+      if (extra.limitedBinding && !row.bindingHistoryComplete && !row.limitedBinding) {
+        if (!confirm('这是旧卡。将合并已有绑定、设备管理和联网历史；从未记录过的旧电脑无法自动追溯。请核对后继续，启用后不能关闭或减少名额。')) return
+        const additional = prompt('如需补充历史电脑，请粘贴机器码，用空格、逗号或换行分隔；无需补充则留空。', '')
+        if (additional === null) return
+        extra.acknowledgeHistoryGap = true; extra.historicalMachines = additional.split(/[s,，;；]+/).filter(Boolean)
+      }
+    }
     if (action === 'note') { const value = $('detail-note').value.trim(); if (value.length > 200) throw Error('备注最多 200 个字符'); op = 'setNote'; extra.note = value }
     if (action === 'display-title') { const value = $('detail-display-title').value.trim(); if (value.length > 40) throw Error('显示称号最多 40 个字符'); op = 'setDisplayTitle'; extra.displayTitle = value }
     if (action === 'rebind') { if (!confirm('确定解绑？指定机器码签发的卡仍只能用于原电脑。')) return; op = 'rebind' }
     if (action === 'binds') { const value = $('detail-max-binds').value; if (!$('detail-unlimited-binds').checked && (!/^\d+$/.test(value) || +value > 99)) throw Error('请输入 0 至 99 的整数'); op = 'setMaxBinds'; extra.maxBinds = $('detail-unlimited-binds').checked ? -1 : +value }
     if (action === 'devices') { const value = $('detail-max-devices').value; if (!/^\d+$/.test(value) || +value < 1 || +value > 99) throw Error('请输入 1 至 99 的整数'); if (row.maxDevices == null && !confirm('旧卡此前没有记录设备名单。设置上限后，原有用户需要重新兑换，按先后占用设备名额。继续？')) return; op = 'setMaxDevices'; extra.maxDevices = +value }
-    if (action === 'remove-device') { if (!confirm('移除这台电脑？联网后该设备将无法继续使用，名额可供其他电脑兑换。')) return; op = 'removeDevice'; extra.machine = event.target.dataset.machine }
+    if (action === 'remove-device') { if (!confirm(row.limitedBinding ? '移除当前绑定？累计电脑历史仍保留，第三台电脑不会因此获得名额。需要禁止本机换卡时，请使用跨卡封禁。' : '移除当前绑定？这不是跨卡封禁，该电脑仍可重新兑换。')) return; op = 'removeDevice'; extra.machine = event.target.dataset.machine }
     if (action === 'reset') { if (!confirm('确定将已使用的换绑次数归零？')) return; op = 'resetBinds' }
     if (action === 'delete') { if (!confirm('确定删除这张卡密？删除后卡密会被停用，记录将从列表隐藏。')) return; op = 'delete' }
     if (action === 'toggle') { op = row.status === 'revoked' ? 'restore' : 'revoke'; if (!confirm(op === 'revoke' ? '确定停用这张卡？' : '确定恢复这张卡？')) return }

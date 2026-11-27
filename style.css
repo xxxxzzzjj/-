@@ -7,3 +7,11 @@
 .card-dialog{width:min(760px,calc(100vw - 32px));max-height:86dvh;padding:0;border:1px solid var(--border,#29413b);border-radius:16px;background:var(--panel,#15221e);color:var(--text,#dce9e4);overflow:auto}.card-dialog::backdrop{background:#0009}.card-dialog .detail-head{position:sticky;top:0;z-index:1;background:var(--panel,#15221e);padding:18px 22px;margin:0;border-bottom:1px solid #345046;display:flex;align-items:center;gap:12px}.card-dialog .detail-head>div{flex:1}.card-dialog #details-content{padding:0 22px 22px}.card-dialog #logs{max-height:240px;overflow:auto;overflow-wrap:anywhere}.card-dialog #trial-help{color:#95bcb0;margin-top:12px;font-size:13px}.card-dialog label{min-width:0}.card-dialog .bind-settings{flex-wrap:wrap}.card-dialog dd{overflow-wrap:anywhere}.detail-hint{color:#89a79b;font-size:13px}.card-dialog .check-label{display:flex;align-items:center;gap:6px}.card-dialog .check-label input{width:auto}.card-dialog:focus{outline:none}.records-area tr[role=button]:focus-visible{outline:2px solid #2fc7b5;outline-offset:-2px}.status{overflow-wrap:anywhere}
 .card-dialog .check-label input[type=checkbox]{width:16px;min-width:16px;height:16px;flex:0 0 16px}.card-dialog .check-label span{padding:0}
 @media(max-width:600px){.card-dialog{width:calc(100vw - 16px);max-height:90dvh;border-radius:14px}.card-dialog .detail-head{padding:14px}.card-dialog #details-content{padding:0 14px 14px}.card-dialog .detail-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.card-dialog button{min-height:40px}.card-dialog .device-row{flex-wrap:wrap}.card-dialog .device-row span{width:100%;overflow-wrap:anywhere}}
+.security-panel { margin-top: 20px; padding: 16px; border: 1px solid var(--border, #dce2e9); border-radius: 12px; }
+.security-panel summary, .recognized-history summary { cursor: pointer; font-weight: 600; }
+.security-panel p, .security-setting p { line-height: 1.6; }
+.security-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.security-block-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border, #dce2e9); }
+.security-block-row span, .recognized-history .device-row span { overflow-wrap: anywhere; min-width: 0; flex: 1 1 220px; }
+.security-setting > p { flex-basis: 100%; }
+.recognized-history { margin: 14px 0; }
