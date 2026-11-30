@@ -244,7 +244,7 @@ $('issue-form').addEventListener('submit', async event => {
     if (machine === 'MULTI' && (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > 99)) throw Error('最多绑定电脑数请输入 1 至 99 的整数')
     const limitedBinding = $('issue-limited-binding').checked, lifetimeDeviceLimit = Number($('issue-lifetime-limit').value)
     if (limitedBinding && (!Number.isInteger(lifetimeDeviceLimit) || lifetimeDeviceLimit < 1 || lifetimeDeviceLimit > 99)) throw Error('累计电脑名额请输入 1 至 99 的整数')
-    const result = await api('admin.issue', { signingToken: signing, machine, trial, trialDays, maxBinds, maxDevices, limitedBinding, lifetimeDeviceLimit, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
+    const result = await api('admin.issue', { signingToken: signing, keyFormat: $('issue-key-format').value, machine, trial, trialDays, maxBinds, maxDevices, limitedBinding, lifetimeDeviceLimit, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
     $('issued-key').value = result.key; $('copy-new').disabled = false
     await refresh(); status('签发成功，卡密已显示，可复制发送给客户。')
   } catch (error) { handleError(error) } finally { $('issue-form').querySelector('[type=submit]').disabled = false }
@@ -262,8 +262,8 @@ document.querySelector('#details-content').addEventListener('click', async event
   if (!action || !row || state.saving) return
   state.saving = true; document.querySelectorAll('#details-content button').forEach(b => { b.disabled = true })
   try {
-    if (action === 'copy') {
-      const result = await api('admin.copy', { keyId: row._id, signingToken: signingToken() })
+    if (action === 'copy' || action === 'copy-long') {
+      const result = await api('admin.copy', { keyId: row._id, signingToken: signingToken(), ...(action === 'copy-long' ? { keyFormat: 'long' } : {}) })
       $('issued-key').value = result.key; $('copy-new').disabled = false
       try { await copyText(result.key); status('卡密已复制。') } catch (_) { status('卡密已显示在左侧，请点击复制卡密。') }
       return

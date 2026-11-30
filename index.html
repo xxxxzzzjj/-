@@ -38,6 +38,7 @@
           <label id="issue-lifetime-label" hidden>累计电脑名额<input id="issue-lifetime-limit" type="number" min="1" max="99" step="1" value="2"><small>只认最先绑定的这些电脑；解绑、移除和重置次数都不释放名额。启用后只可提高上限。需要多台同时使用请选择多设备共享；指定机器卡仍只认原机。</small></label>
           <label>生效时间<input id="starts" type="datetime-local"></label>
           <label id="normal-expiry">到期时间<input id="expires" type="datetime-local"></label>
+          <label>发给客户的卡密格式<select id="issue-key-format"><option value="short">短卡密 · 新版插件</option><option value="long">原版长卡密 · 兼容旧版插件</option></select><small>旧用户的现有卡密不变。短卡密首次兑换需使用支持短卡密的新版插件并联网。</small></label>
           <button type="submit" class="primary full">签发卡密</button>
         </form>
         <div class="result"><div class="result-heading"><span>签发结果</span><button id="copy-new" class="text-button" disabled>复制卡密</button></div><textarea id="issued-key" rows="4" readonly placeholder="签发成功后显示卡密"></textarea></div>
@@ -120,6 +121,7 @@
       <section id="detail-bind-settings" class="detail-setting"><div><h4>用户解绑次数</h4><p id="detail-binds-used">已使用 0 次</p></div><label class="check-label"><input id="detail-unlimited-binds" type="checkbox"><span>不限次数</span></label><label>允许解绑次数<input id="detail-max-binds" type="number" min="0" max="99" step="1"></label><button data-action="binds" class="secondary">保存解绑次数</button><button data-action="reset" class="secondary">重置已用次数</button></section>
       <div class="detail-actions">
         <button data-action="copy" class="primary">复制卡密</button>
+        <button data-action="copy-long" class="secondary">复制兼容长卡密</button>
         <button data-action="logs" class="secondary">查看设备与联网记录</button>
         <details class="more-actions"><summary>更多操作</summary><div class="more-actions-menu">
           <button data-action="rebind" class="secondary">解绑单设备授权</button>
