@@ -23,6 +23,10 @@ function updateExpiry() {
 $('starts').value = localInput(Date.now())
 updateExpiry()
 $('days').addEventListener('input', updateExpiry)
+$('issue-key-format').addEventListener('change', () => {
+  $('issued-key').value = ''; $('copy-new').disabled = true
+  status('签发格式已切换，旧结果已清除；点击签发后显示对应格式的新卡密。')
+})
 $('starts').addEventListener('change', updateExpiry)
 $('permanent').addEventListener('change', () => { $('days').disabled = $('expires').disabled = $('permanent').checked })
 function updateIssueScope() {
@@ -116,7 +120,10 @@ async function api(action, data = {}) {
     const response = await fetch(target.href, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, token, ...data }), signal: controller.signal, cache: 'no-store', credentials: 'omit', redirect: 'error' })
     if (!response.ok) throw Error(`网络响应异常（${response.status}）`)
     const result = await response.json()
-    if (!result.ok) throw Error((result.msg || '操作失败') + (result.code ? `（${result.code}）` : ''))
+    if (!result.ok) {
+      if (action === 'admin.issue.short' && result.code === 'BAD_ACTION') throw Error('线上云函数仍是旧签发接口，尚未支持本版短卡密签发。请部署本次云函数 ZIP；本次没有自动改签长卡密。')
+      throw Error((result.msg || '操作失败') + (result.code ? `（${result.code}）` : ''))
+    }
     return result
   } finally { clearTimeout(timer) }
 }
@@ -238,16 +245,25 @@ $('issue-form').addEventListener('submit', async event => {
     if (!Number.isFinite(starts) || (!permanent && !Number.isFinite(expires))) throw Error('请选择有效的生效时间和到期时间')
     const machine = $('issue-scope').value === 'multi' ? 'MULTI' : $('issue-scope').value === 'fixed' ? $('issue-machine').value.trim() : ''
     if ($('issue-scope').value === 'fixed' && !machine) throw Error('请输入客户机器码')
-    $('issue-form').querySelector('[type=submit]').disabled = true; status('正在签发…')
+    $('issue-form').querySelector('[type=submit]').disabled = true; $('issue-key-format').disabled = true; status('正在签发…')
     const maxBinds = $('issue-unlimited-binds').checked ? -1 : Number($('issue-max-binds').value), maxDevices = Number($('issue-max-devices').value)
     if (!Number.isInteger(maxBinds) || maxBinds < -1 || maxBinds > 99) throw Error('允许解绑次数请输入 0 至 99 的整数')
     if (machine === 'MULTI' && (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > 99)) throw Error('最多绑定电脑数请输入 1 至 99 的整数')
     const limitedBinding = $('issue-limited-binding').checked, lifetimeDeviceLimit = Number($('issue-lifetime-limit').value)
     if (limitedBinding && (!Number.isInteger(lifetimeDeviceLimit) || lifetimeDeviceLimit < 1 || lifetimeDeviceLimit > 99)) throw Error('累计电脑名额请输入 1 至 99 的整数')
-    const result = await api('admin.issue', { signingToken: signing, keyFormat: $('issue-key-format').value, machine, trial, trialDays, maxBinds, maxDevices, limitedBinding, lifetimeDeviceLimit, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
-    $('issued-key').value = result.key; $('copy-new').disabled = false
-    await refresh(); status('签发成功，卡密已显示，可复制发送给客户。')
-  } catch (error) { handleError(error) } finally { $('issue-form').querySelector('[type=submit]').disabled = false }
+    const requestedFormat = $('issue-key-format').value
+    $('issued-key').value = ''; $('copy-new').disabled = true
+    const result = await api(requestedFormat === 'short' ? 'admin.issue.short' : 'admin.issue', { signingToken: signing, keyFormat: requestedFormat, machine, trial, trialDays, maxBinds, maxDevices, limitedBinding, lifetimeDeviceLimit, startsUtc: starts, expiresUtc: expires, permanent, note: $('issue-note').value.trim() })
+    const key = typeof result.key === 'string' ? result.key.trim() : ''
+    const isShort = /^PDK1(?:-[0-9A-HJKMNP-TV-Z]{4}){6}$/.test(key)
+    const isLong = /^DSH[123]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(key)
+    if ((requestedFormat === 'short' && !isShort) || (requestedFormat === 'long' && !isLong) || (result.keyFormat && result.keyFormat !== requestedFormat)) {
+      await refresh()
+      throw Error('签发格式不一致：选择的是' + (requestedFormat === 'short' ? '短卡密，云函数却没有返回 PDK1 短码' : '长卡密，云函数返回格式异常') + '。请同步更新云函数和网站五个文件并刷新缓存；本次云端可能已创建记录，请先查看记录，不要重复签发。')
+    }
+    $('issued-key').value = key; $('copy-new').disabled = false
+    await refresh(); status(requestedFormat === 'short' ? '短卡密签发成功（PDK1，共 28 个字母数字，不含分隔符），可复制发送给客户。' : '旧版兼容长卡密签发成功，可复制发送给客户。')
+  } catch (error) { handleError(error) } finally { $('issue-form').querySelector('[type=submit]').disabled = false; $('issue-key-format').disabled = false }
 })
 async function copyText(text) {
   if (!text) throw Error('没有可复制的卡密')
